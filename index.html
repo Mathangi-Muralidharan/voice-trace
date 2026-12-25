@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>VoiceTrace · From customer quote to testable requirement</title>
+  <meta name="description" content="Group customer feedback into needs, rank them by breadth not volume, and write testable requirements traced back to the quotes behind them.">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%23123c45'/%3E%3Cpath d='M8 11h9M8 16h12M8 21h7' stroke='%23f08a5d' stroke-width='2.6' stroke-linecap='round'/%3E%3Ccircle cx='24' cy='21' r='2.6' fill='%23f08a5d'/%3E%3C/svg%3E">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="topbar no-print">
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7"/><path d="M8 11h9M8 16h12M8 21h7"/><circle cx="24" cy="21" r="2.6"/></svg>
+      <div>
+        <h1>VoiceTrace</h1>
+        <p class="tagline">Every requirement, traced back to the customers who asked for it.</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <label class="picker"><span class="sr-only">Project</span><select id="projectPicker" aria-label="Choose a project"></select></label>
+      <button class="btn" id="exportJson" title="Download this project as a file">Export</button>
+      <label class="btn" for="importJson" title="Open a project file">Import</label>
+      <input type="file" id="importJson" accept=".json,application/json" hidden>
+    </div>
+  </header>
+
+  <main>
+    <section class="head no-print">
+      <span class="pill" id="projectTag"></span>
+      <input id="projectName" class="name" aria-label="Project name" maxlength="120">
+      <textarea id="projectSummary" class="summary" rows="2" aria-label="Project summary"></textarea>
+    </section>
+
+    <section class="kpis no-print" id="kpis" aria-label="Project status"></section>
+
+    <nav class="tabs no-print" role="tablist" aria-label="Steps">
+      <button role="tab" data-tab="feedback" aria-selected="true">1 · Feedback</button>
+      <button role="tab" data-tab="needs">2 · Needs</button>
+      <button role="tab" data-tab="reqs">3 · Requirements</button>
+      <button role="tab" data-tab="trace">4 · Traceability</button>
+      <button role="tab" data-tab="spec">5 · Spec</button>
+    </nav>
+
+    <!-- 1. Feedback -->
+    <section class="panel tabpanel" data-panel="feedback">
+      <div class="panel-head">
+        <div>
+          <h2>Customer feedback</h2>
+          <p class="hint">Paste what customers actually said: interview notes, tickets, reviews, sales calls. Assign each item to a need, or let VoiceTrace suggest groupings for you to accept or reject.</p>
+        </div>
+        <div class="panel-actions">
+          <button class="btn primary" id="suggestBtn">Suggest groupings</button>
+        </div>
+      </div>
+
+      <div id="suggestions" class="suggestions" hidden></div>
+
+      <details class="adder" id="adder">
+        <summary>+ Add feedback</summary>
+        <div class="add-grid">
+          <label class="field wide"><span>What the customer said</span><textarea id="fText" rows="2" placeholder="Paste a quote or note"></textarea></label>
+          <label class="field"><span>Customer</span><input id="fCustomer" placeholder="Account or person"></label>
+          <label class="field"><span>Segment</span><select id="fSegment"></select></label>
+          <label class="field"><span>Source</span><input id="fSource" placeholder="Interview, ticket, review…" list="sourceList"></label>
+          <label class="field"><span>Severity</span><select id="fSeverity"><option value="1">1 · Nice to have</option><option value="2" selected>2 · Painful</option><option value="3">3 · Blocking / costly</option></select></label>
+          <div class="add-actions"><button class="btn primary" id="addFeedback">Add</button></div>
+        </div>
+        <datalist id="sourceList"><option>Interview</option><option>Site visit</option><option>Workshop</option><option>Service ticket</option><option>Sales call</option><option>Survey</option><option>App review</option><option>Email</option></datalist>
+        <div class="bulk">
+          <p class="hint">Or import many at once: a CSV with columns <code>text, customer, segment, source, severity</code>, or plain text with one item per line.</p>
+          <div class="panel-actions">
+            <label class="btn" for="importCsv">Import CSV / text file</label>
+            <input type="file" id="importCsv" accept=".csv,.txt,text/csv,text/plain" hidden>
+            <button class="btn ghost" id="editSegments">Edit segments</button>
+          </div>
+        </div>
+      </details>
+
+      <div class="filters">
+        <div class="seg" role="group" aria-label="Filter">
+          <button data-filter="all" aria-pressed="true">All</button>
+          <button data-filter="unassigned" aria-pressed="false">Unassigned</button>
+        </div>
+        <input id="search" type="search" placeholder="Search feedback" aria-label="Search feedback">
+      </div>
+      <div class="table-wrap">
+        <table class="fb">
+          <thead><tr><th>What they said</th><th>Customer / segment</th><th>Severity</th><th>Need</th><th></th></tr></thead>
+          <tbody id="fbBody"></tbody>
+        </table>
+      </div>
+      <p class="empty" id="fbEmpty" hidden>No feedback here yet.</p>
+    </section>
+
+    <!-- 2. Needs -->
+    <section class="panel tabpanel" data-panel="needs" hidden>
+      <div class="panel-head">
+        <div>
+          <h2>Customer needs, ranked by breadth</h2>
+          <p class="hint"><strong>Score = customers × average severity × segment breadth.</strong> Ten complaints from one account count as one customer, so one loud voice can't outrank a problem many customers share.</p>
+        </div>
+        <button class="btn" id="addNeed">+ New need</button>
+      </div>
+      <div id="needList" class="need-list"></div>
+    </section>
+
+    <!-- 3. Requirements -->
+    <section class="panel tabpanel" data-panel="reqs" hidden>
+      <div class="panel-head">
+        <div>
+          <h2>Requirements</h2>
+          <p class="hint">Write what the product shall do, with a threshold and acceptance criteria. The checker flags vague words, missing numbers, compound statements and requirements with no customer evidence behind them.</p>
+        </div>
+      </div>
+      <div id="reqList" class="req-list"></div>
+    </section>
+
+    <!-- 4. Traceability -->
+    <section class="panel tabpanel" data-panel="trace" hidden>
+      <div class="panel-head">
+        <div>
+          <h2>Traceability</h2>
+          <p class="hint">Every requirement should trace to a need, and every need to real customers. Gaps show up here before they show up in a design review.</p>
+        </div>
+      </div>
+      <div id="flow" class="flow"></div>
+      <div class="table-wrap"><table class="tm" id="traceTable"></table></div>
+    </section>
+
+    <!-- 5. Spec -->
+    <section class="panel tabpanel spec-panel" data-panel="spec" hidden>
+      <div class="panel-head no-print">
+        <div>
+          <h2>Requirements spec</h2>
+          <p class="hint">A PRD-style summary with the evidence behind each requirement. Download it, print it, or send the ranked needs to PriorityPilot.</p>
+        </div>
+        <div class="panel-actions">
+          <button class="btn" id="dlMd">Download Markdown</button>
+          <button class="btn" id="dlPP" title="CSV in PriorityPilot's import format">Export to PriorityPilot</button>
+          <button class="btn primary" id="printBtn">Print / save PDF</button>
+        </div>
+      </div>
+      <article id="spec" class="spec"></article>
+    </section>
+
+    <section class="panel data-panel no-print">
+      <p class="hint">Saved in this browser only. Use Export to keep a copy or share a project.</p>
+      <div class="panel-actions">
+        <button class="btn ghost" id="newProject">+ New blank project</button>
+        <button class="btn ghost" id="resetProject">Reset this project</button>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot no-print">
+    Built by Mathangi Muralidharan as a product management portfolio project ·
+    <a href="https://github.com/Mathangi-Muralidharan/voice-trace">Case study &amp; source on GitHub</a> ·
+    Sample companies, customers and quotes are fictional.
+  </footer>
+
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+  <script src="engine.js"></script>
+  <script src="samples.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
